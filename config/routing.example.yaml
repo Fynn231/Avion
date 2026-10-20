@@ -1,0 +1,34 @@
+# Credential-free example. Apply settings through `hermes config set`.
+model:
+  provider: openai-codex
+  default: gpt-6-luna
+  aliases:
+    copilot-gpt41: copilot/gpt-4.1
+
+delegation:
+  max_concurrent_children: 3
+  provider: openai-codex
+  model: gpt-6.1-sol
+  fallback_providers:
+    - provider: openrouter
+      model: nvidia/nemotron-3.5-lightning:free
+    - provider: openrouter
+      model: poolside/laguna-xs-2.1:free
+    - provider: openrouter
+      model: thinkingmachines/inkling-small:free
+
+fallback_providers:
+  - provider: openrouter
+    model: nvidia/nemotron-3.5-lightning:free
+  - provider: openrouter
+    model: poolside/laguna-xs-2.1:free
+  - provider: openrouter
+    model: thinkingmachines/inkling-small:free
+
+auxiliary:
+  compression:
+    provider: openai-codex
+    model: gpt-6-luna
+  title_generation:
+    provider: openrouter
+    model: nvidia/nemotron-3.5-lightning:free
