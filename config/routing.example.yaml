@@ -5,6 +5,14 @@ model:
   aliases:
     copilot-gpt41: copilot/gpt-4.1
 
+agent:
+  task_routing:
+    enabled: true
+    threshold: 3
+    complex:
+      provider: openai-codex
+      model: gpt-6.1-sol
+
 delegation:
   max_concurrent_children: 3
   provider: openai-codex

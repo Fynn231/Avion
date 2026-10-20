@@ -17,13 +17,14 @@ This repository is the **sanitized, portable control plane**. It deliberately do
 ## Current verified routing policy
 
 - Routine foreground work: `openai-codex/gpt-6-luna`
+- Complex coding, investigation, multi-step, and high-stakes foreground work: deterministic pre-call upgrade to `openai-codex/gpt-6.1-sol`
 - Difficult delegated implementation/review: `openai-codex/gpt-6.1-sol`
 - Native failure fallback: verified free OpenRouter models, in order
 - External coding recovery: bounded OpenCode free-model task in an isolated worktree
-- Copilot: verified manual reserve; not automatic until usage/overage policy is known
+- Copilot: native `gpt-4.1` authorization/inference verified as a manual reserve; not automatic until usage/overage policy is known
 - Deterministic inspection, counting, hashing, and validation: scripts/tools rather than LLM calls
 
-Hermes' built-in fallback is failure-based. It does not yet classify task complexity before choosing a model. Task-aware routing is an active engineering objective.
+Hermes' built-in fallback remains failure-based. Avion's local Hermes patch adds a separate deterministic task-complexity router before the first model call; the patch and regression tests are preserved under `patches/`.
 
 ## Safety boundary
 

@@ -1,0 +1,386 @@
+diff --git a/hermes_cli/config_defaults.py b/hermes_cli/config_defaults.py
+index 93e0ea6e98..ba5a100693 100644
+--- a/hermes_cli/config_defaults.py
++++ b/hermes_cli/config_defaults.py
+@@ -73,6 +73,14 @@ DEFAULT_CONFIG = {
+         "storage": "hermes-home",
+     },
+     "agent": {
++        # Deterministic, local task router. Disabled upstream by default: profiles opt in with a
++        # concrete complex route. It upgrades complex work but never downgrades mid-session, which
++        # preserves provider cache locality and avoids paying a model call merely to select a model.
++        "task_routing": {
++            "enabled": False,
++            "threshold": 3,
++            "complex": {"model": "", "provider": ""},
++        },
+         # Turn cap. null = unlimited (default; caps caused silent mid-task truncation). Positive int
+         # caps; "none"/"unlimited"/"inf"/0/-1 also mean unlimited (resolve_turn_limit).
+         "max_turns": None,
+diff --git a/tui_gateway/methods_prompt.py b/tui_gateway/methods_prompt.py
+index 8bf0a85481..5141c63b23 100644
+--- a/tui_gateway/methods_prompt.py
++++ b/tui_gateway/methods_prompt.py
+@@ -257,6 +257,68 @@ def _typed_stop_phrase_response(rid, text):
+     return _ok(rid, {"voice_stopped": True})
+ 
+ 
++def _maybe_auto_route_prompt_model(
++    sid: str, session: dict, text, *, display_kind=None, has_truncation=False,
++    internal_hosted_submit=False,
++):
++    """Upgrade a complex interactive task before its agent is built.
++
++    Explicit model picks, hidden widget intents, rewinds and hosted-room turns are
++    authority boundaries and therefore never auto-routed.  Fail open: routing is
++    an efficiency optimization, never a reason to reject a user turn.
++    """
++    if display_kind == "hidden" or has_truncation or internal_hosted_submit:
++        return None
++    try:
++        from tui_gateway.task_model_router import classify_task_route
++
++        cfg = _load_cfg()
++        agent_cfg = cfg.get("agent") if isinstance(cfg, dict) else None
++        routing = agent_cfg.get("task_routing") if isinstance(agent_cfg, dict) else None
++        agent = session.get("agent")
++        override = session.get("model_override")
++        routed_tier = session.get("_task_route_tier")
++        explicit_override = bool(override) and routed_tier != "complex"
++        current_model = getattr(agent, "model", "") if agent is not None else ""
++        current_provider = getattr(agent, "provider", "") if agent is not None else ""
++        if not current_model and isinstance(override, dict):
++            current_model = str(override.get("model") or "")
++            current_provider = str(override.get("provider") or "")
++        decision = classify_task_route(
++            text,
++            routing,
++            current_model=current_model,
++            current_provider=current_provider,
++            explicit_override=explicit_override,
++            routed_tier=routed_tier,
++        )
++        if decision is None:
++            return None
++        _apply_model_switch(
++            sid,
++            session,
++            f"{decision.model} --provider {decision.provider}",
++            confirm_expensive_model=True,
++            pin_session_override=True,
++            persist_override=False,
++            count_switch=False,
++        )
++        session["_task_route_tier"] = decision.tier
++        session["_task_route_decision"] = {
++            "model": decision.model,
++            "provider": decision.provider,
++            "score": decision.score,
++            "reasons": list(decision.reasons),
++        }
++        logger.info(
++            "prompt.submit: auto-routed session %s to %s/%s (score=%s reasons=%s)",
++            sid, decision.provider, decision.model, decision.score, ",".join(decision.reasons))
++        return decision
++    except Exception as exc:
++        logger.warning("prompt.submit: task-aware model routing skipped for %s: %s", sid, exc)
++        return None
++
++
+ _HOSTED_TASK_FIELDS = {"room_id", "task_id", "thread_id", "turn_id", "execution_generation", "member_id"}
+ 
+ 
+@@ -826,6 +888,14 @@ def _(rid, params: dict) -> dict:
+             display_kind=display_kind)
+         if busy_response is not None:
+             return busy_response
++    _maybe_auto_route_prompt_model(
++        sid,
++        session,
++        text,
++        display_kind=display_kind,
++        has_truncation=has_truncation,
++        internal_hosted_submit=internal_hosted_submit,
++    )
+     raw_rebind_ids = params.get("rebind_survivor_row_ids")
+     requested_rebind_ids = (
+         {r for r in raw_rebind_ids if isinstance(r, int) and not isinstance(r, bool)}
+diff --git a/tui_gateway/task_model_router.py b/tui_gateway/task_model_router.py
+new file mode 100644
+index 0000000000..9453e8aeec
+--- /dev/null
++++ b/tui_gateway/task_model_router.py
+@@ -0,0 +1,124 @@
++"""Deterministic task-complexity routing for interactive Hermes prompts.
++
++The router is deliberately local and cheap: it never spends a model call merely to
++choose a model.  It only proposes an upgrade to the configured complex route;
++callers decide how to apply it and keep explicit user model selections authoritative.
++"""
++
++from __future__ import annotations
++
++from dataclasses import dataclass
++import re
++from typing import Any, Mapping, Optional, Tuple
++
++
++@dataclass(frozen=True)
++class TaskRouteDecision:
++    tier: str
++    model: str
++    provider: str
++    score: int
++    reasons: Tuple[str, ...]
++
++
++_CODING_RE = re.compile(
++    r"\b(?:implement|debug|refactor|build|code|coding|test(?:s|ing)?|regression|"
++    r"migration|migrate|integrat(?:e|ion)|deploy|typescript|javascript|python|"
++    r"sql|api|database|codebase|pull request|\bpr\b|\bci\b)\b",
++    re.IGNORECASE,
++)
++_ANALYSIS_RE = re.compile(
++    r"\b(?:investigat(?:e|ion)|research|analy[sz]e|audit|evaluate|architecture|"
++    r"system design|threat model|root cause|isolation|benchmark)\b",
++    re.IGNORECASE,
++)
++_HIGH_STAKES_RE = re.compile(
++    r"\b(?:security|authorization|authentication|permissions?|\brls\b|privacy|"
++    r"legal|medical|financial|production|credentials?|secrets?)\b",
++    re.IGNORECASE,
++)
++_MULTI_STEP_RE = re.compile(
++    r"(?:\b(?:then|after that|and also|followed by|finally)\b|(?:^|\n)\s*(?:[-*]|\d+[.)])\s+)",
++    re.IGNORECASE,
++)
++
++
++def _mapping(value: Any) -> Mapping[str, Any]:
++    return value if isinstance(value, Mapping) else {}
++
++
++def _positive_int(value: Any, default: int) -> int:
++    if isinstance(value, bool):
++        return default
++    try:
++        parsed = int(value)
++    except (TypeError, ValueError):
++        return default
++    return parsed if parsed > 0 else default
++
++
++def _score(text: str) -> tuple[int, Tuple[str, ...]]:
++    score = 0
++    reasons = []
++    if _CODING_RE.search(text):
++        score += 3
++        reasons.append("coding")
++    if _ANALYSIS_RE.search(text):
++        score += 2
++        reasons.append("analysis")
++    if _HIGH_STAKES_RE.search(text):
++        score += 2
++        reasons.append("high_stakes")
++    if len(_MULTI_STEP_RE.findall(text)) >= 1:
++        score += 2
++        reasons.append("multi_step")
++    if "```" in text or "@file:" in text:
++        score += 1
++        reasons.append("artifact")
++    if len(text) >= 600:
++        score += 2
++        reasons.append("long_prompt")
++    elif len(text) >= 240:
++        score += 1
++        reasons.append("medium_prompt")
++    return score, tuple(reasons)
++
++
++def classify_task_route(
++    text: Any,
++    routing_config: Any,
++    *,
++    current_model: str = "",
++    current_provider: str = "",
++    explicit_override: bool = False,
++    routed_tier: Optional[str] = None,
++) -> Optional[TaskRouteDecision]:
++    """Return a complex-route proposal, or ``None`` when the default route should stay.
++
++    The policy is upgrade-only.  Once a session has been routed to ``complex`` it
++    stays there, preserving provider cache locality and avoiding model thrash on
++    short follow-ups.  Explicit model selections always win.
++    """
++    config = _mapping(routing_config)
++    if not config.get("enabled", False) or explicit_override or routed_tier == "complex":
++        return None
++    if not isinstance(text, str):
++        return None
++    prompt = text.strip()
++    if not prompt or prompt.startswith("/"):
++        return None
++
++    target = _mapping(config.get("complex"))
++    model = str(target.get("model") or "").strip()
++    provider = str(target.get("provider") or "").strip()
++    if not model or not provider:
++        return None
++    if model == str(current_model or "").strip() and provider == str(current_provider or "").strip():
++        return None
++
++    score, reasons = _score(prompt)
++    if score < _positive_int(config.get("threshold"), 3):
++        return None
++    return TaskRouteDecision(
++        tier="complex", model=model, provider=provider, score=score, reasons=reasons
++    )
+diff --git a/tests/tui_gateway/test_task_model_router.py b/tests/tui_gateway/test_task_model_router.py
+new file mode 100644
+index 0000000000..b331b85873
+--- /dev/null
++++ b/tests/tui_gateway/test_task_model_router.py
+@@ -0,0 +1,71 @@
++import unittest
++
++from tui_gateway.task_model_router import classify_task_route
++
++
++ROUTING = {
++    "enabled": True,
++    "threshold": 3,
++    "complex": {"model": "gpt-6.1-sol", "provider": "openai-codex"},
++}
++
++
++class TaskModelRouterTests(unittest.TestCase):
++    def test_simple_question_stays_on_default_model(self):
++        self.assertIsNone(classify_task_route("What time is it?", ROUTING))
++
++    def test_short_coding_task_routes_to_complex_model(self):
++        decision = classify_task_route("Debug this Python test failure.", ROUTING)
++        self.assertIsNotNone(decision)
++        self.assertEqual(decision.model, "gpt-6.1-sol")
++        self.assertEqual(decision.provider, "openai-codex")
++        self.assertGreaterEqual(decision.score, 3)
++        self.assertIn("coding", decision.reasons)
++
++    def test_security_investigation_routes_to_complex_model(self):
++        decision = classify_task_route(
++            "Investigate cross-user RLS authorization isolation, then implement and verify regression tests.",
++            ROUTING,
++        )
++        self.assertIsNotNone(decision)
++        self.assertTrue(
++            {"analysis", "high_stakes", "coding", "multi_step"}.issubset(decision.reasons)
++        )
++
++    def test_low_cost_comparison_does_not_overroute(self):
++        self.assertIsNone(classify_task_route("Compare these two laptop colors.", ROUTING))
++
++    def test_explicit_slash_command_is_never_routed(self):
++        self.assertIsNone(classify_task_route("/model gpt-6-luna", ROUTING))
++
++    def test_disabled_router_is_noop(self):
++        self.assertIsNone(classify_task_route(
++            "Implement a database migration and run the tests.",
++            {**ROUTING, "enabled": False},
++        ))
++
++    def test_current_complex_route_does_not_switch_again(self):
++        self.assertIsNone(classify_task_route(
++            "Implement a database migration and run the tests.",
++            ROUTING,
++            current_model="gpt-6.1-sol",
++            current_provider="openai-codex",
++        ))
++
++    def test_existing_explicit_override_is_respected(self):
++        self.assertIsNone(classify_task_route(
++            "Implement a database migration and run the tests.",
++            ROUTING,
++            explicit_override=True,
++        ))
++
++    def test_once_complex_never_downgrades_on_followup(self):
++        self.assertIsNone(classify_task_route(
++            "Thanks.",
++            ROUTING,
++            routed_tier="complex",
++        ))
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/tui_gateway/test_prompt_task_routing.py b/tests/tui_gateway/test_prompt_task_routing.py
+new file mode 100644
+index 0000000000..3b937c15c2
+--- /dev/null
++++ b/tests/tui_gateway/test_prompt_task_routing.py
+@@ -0,0 +1,66 @@
++import unittest
++from unittest.mock import Mock, patch
++
++from tui_gateway import methods_prompt
++
++
++CONFIG = {
++    "agent": {
++        "task_routing": {
++            "enabled": True,
++            "threshold": 3,
++            "complex": {"model": "gpt-6.1-sol", "provider": "openai-codex"},
++        }
++    }
++}
++
++
++class PromptTaskRoutingTests(unittest.TestCase):
++    def route(self, text, session=None, **kwargs):
++        session = {} if session is None else session
++        with (
++            patch.object(methods_prompt, "_load_cfg", return_value=CONFIG, create=True),
++            patch.object(methods_prompt, "_apply_model_switch", create=True) as switch,
++            patch.object(methods_prompt, "logger", Mock(), create=True),
++        ):
++            decision = methods_prompt._maybe_auto_route_prompt_model(
++                "session-1", session, text, **kwargs
++            )
++        return decision, session, switch
++
++    def test_complex_prompt_sets_upgrade_route(self):
++        decision, session, switch = self.route("Debug this Python regression test.")
++        self.assertIsNotNone(decision)
++        switch.assert_called_once_with(
++            "session-1",
++            session,
++            "gpt-6.1-sol --provider openai-codex",
++            confirm_expensive_model=True,
++            pin_session_override=True,
++            persist_override=False,
++            count_switch=False,
++        )
++        self.assertEqual(session["_task_route_tier"], "complex")
++        self.assertEqual(session["_task_route_decision"]["model"], "gpt-6.1-sol")
++
++    def test_simple_prompt_does_not_switch(self):
++        decision, _, switch = self.route("What time is it?")
++        self.assertIsNone(decision)
++        switch.assert_not_called()
++
++    def test_explicit_model_override_wins(self):
++        session = {"model_override": {"model": "chosen", "provider": "custom"}}
++        decision, _, switch = self.route("Debug this Python regression test.", session=session)
++        self.assertIsNone(decision)
++        switch.assert_not_called()
++
++    def test_hidden_and_rewind_turns_do_not_switch(self):
++        for kwargs in ({"display_kind": "hidden"}, {"has_truncation": True}):
++            with self.subTest(kwargs=kwargs):
++                decision, _, switch = self.route("Debug this Python regression test.", **kwargs)
++                self.assertIsNone(decision)
++                switch.assert_not_called()
++
++
++if __name__ == "__main__":
++    unittest.main()

@@ -9,6 +9,7 @@
 - GitHub, database, browser, and local-file workflows
 - Source preservation and recovery checks
 - Notification retry storm repair
+- Deterministic task-aware Luna-to-Sol foreground routing with explicit-override protection
 
 ## Why it still feels like “a better GPT”
 
@@ -16,10 +17,11 @@ The system is mostly reactive: it waits for a request, reasons inside a conversa
 
 ## Milestones toward a JARVIS-like system
 
-1. **Task-aware model router**
-   - classify deterministic/routine/complex/high-risk work before model selection
-   - preserve caching and record route decisions
-   - never select an unapproved paid route
+1. **Task-aware model router hardening**
+   - measure false-positive and false-negative routing on real tasks
+   - persist sanitized route decisions for aggregate telemetry
+   - add bounded policy versions and rollback controls
+   - retain the current guarantees: pre-call classification, cache-preserving upgrade-only behavior, and no unapproved paid route
 
 2. **Durable execution supervisor**
    - checkpoint work before provider exhaustion

@@ -23,12 +23,13 @@ user request
 
 ## Model routing
 
-The current implementation uses two mechanisms:
+The current implementation uses three mechanisms:
 
-- **Task routing:** routine sessions default to a lower-allowance-cost Codex model; difficult implementation/review is explicitly delegated to a stronger Codex model.
+- **Foreground task routing:** a deterministic local classifier upgrades coding, investigation, multi-step, and high-stakes prompts from Luna to Sol before the agent is built. Explicit model picks, rewinds, hidden widget intents, and hosted-room turns are excluded. Once upgraded, a session is not automatically downgraded, preserving cache locality.
+- **Delegation routing:** difficult isolated implementation/review can be explicitly delegated to Sol with a global concurrency cap.
 - **Failure fallback:** Hermes tries an ordered list of independently verified free providers when the primary route fails.
 
-These are not equivalent. A future semantic router must classify a request before the expensive model call, preserve prompt caching, make its decision inspectable, and never silently select a paid route.
+These are not equivalent. The foreground router is deterministic and auditable; it does not spend a model call to choose a model and cannot select a route absent from explicit configuration. Future work should add durable route telemetry and measured threshold tuning rather than an opaque LLM classifier.
 
 ## Continuity
 
