@@ -1,0 +1,31 @@
+# Secrets and live Hermes state
+.env
+.env.*
+auth.json
+state.db
+*.db
+*.sqlite
+*.sqlite3
+sessions/
+logs/
+cron/
+cache/
+
+# Personal memory and vault exports
+USER.md
+MEMORY.md
+SOUL.md
+Obsidian Vault/
+resumes/
+applications/
+
+# Python/editor artifacts
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.DS_Store
+.vscode/
+.idea/
+
+# Generated locally; see prototypes/conversation/README.md
+prototypes/conversation/sample.m4a

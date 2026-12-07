@@ -1,0 +1,45 @@
+diff --git a/gateway/run_notifications.py b/gateway/run_notifications.py
+index 6a16787b69..33b187e084 100644
+--- a/gateway/run_notifications.py
++++ b/gateway/run_notifications.py
+@@ -59,6 +59,7 @@ def _safe_delivery_transport(platform, config, adapters, *, profile: Optional[st
+ _VIDEO_EXTS = {'.mp4', '.mov', '.avi', '.mkv', '.webm', '.3gp'}
+ # Routing fields copied verbatim from a process watcher onto its synthetic completion event.
+ _WATCHER_ROUTE_FIELDS = ("session_key", "platform", "chat_type", "chat_id", "thread_id", "user_id", "user_name")
++_WATCH_NOTIFICATION_MAX_DELIVERY_ATTEMPTS = 3
+ _IMAGE_EXTS = {'.jpg', '.jpeg', '.png', '.webp', '.gif'}
+@@ -714,7 +715,15 @@ class GatewayNotificationsMixin(GatewayUpdateNotificationsMixin, GatewayNotifica
+                     logger.exception("Watch notification injection error")
+                     delivered = False
+             if delivered is False:
+-                completion_queue.put(evt)
++                attempts = int(evt.get("_watch_delivery_attempts") or 0) + 1
++                if attempts < _WATCH_NOTIFICATION_MAX_DELIVERY_ATTEMPTS:
++                    evt["_watch_delivery_attempts"] = attempts
++                    completion_queue.put(evt)
++                else:
++                    logger.warning(
++                        "Dropping watch notification for process %s after %s failed delivery attempts",
++                        evt.get("session_id", "unknown"), attempts,
++                    )
+diff --git a/tests/gateway/test_background_process_notifications.py b/tests/gateway/test_background_process_notifications.py
+index 51f5f39d78..eb451e5d52 100644
+--- a/tests/gateway/test_background_process_notifications.py
++++ b/tests/gateway/test_background_process_notifications.py
+@@ -323,6 +323,21 @@ async def test_post_turn_watch_drain_all_injects_from_queued_event_origin(monkey
+     assert completion_queue.get_nowait() is async_event
+ 
+ 
++@pytest.mark.asyncio
++async def test_post_turn_watch_drain_does_not_requeue_failed_ephemeral_watch(monkeypatch, tmp_path):
++    """A stale or unavailable watch destination gets bounded retries, never an infinite spin."""
++    runner = _build_runner(monkeypatch, tmp_path, "all")
++    runner._inject_watch_notification = AsyncMock(return_value=False)
++    completion_queue = queue.Queue()
++    completion_queue.put(_watch_event("proc_stale"))
++
++    for _ in range(3):
++        await runner._drain_watch_notifications(completion_queue)
++
++    assert runner._inject_watch_notification.await_count == 3
++    assert completion_queue.empty()

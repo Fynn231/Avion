@@ -1,0 +1,21 @@
+# Notes-only Telegram access. Credential-free example, not live configuration.
+# The bot token goes in Hermes' own .env, never here. Approve accounts with `hermes pairing approve`.
+platform_toolsets:
+  telegram: [clarify, avion_phone]  # naming one MCP server keeps every other one out
+
+# Plugins listed here stay off in Telegram unless named in platform_toolsets.telegram.
+known_plugin_toolsets:
+  telegram: [homeassistant, a2a, spotify]
+
+platforms:
+  telegram:
+    extra:
+      allow_admin_from: ["none"]  # matches no account, so nobody is a command admin
+      user_allowed_commands: [new, stop, retry, status, sethome]
+      group_allow_admin_from: ["none"]
+
+mcp_servers:
+  avion_phone:
+    command: /usr/bin/python3
+    args: ["-I", "<install-dir>/avion_phone_mcp.py", "<vault>"]
+    timeout: 30

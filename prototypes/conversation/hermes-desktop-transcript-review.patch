@@ -1,0 +1,2009 @@
+--- a/apps/desktop/src/app/chat/composer/controls.tsx
++++ b/apps/desktop/src/app/chat/composer/controls.tsx
+@@ -1,51 +1,66 @@
+-import { useStore } from '@nanostores/react'
+-import type { ReadableAtom } from 'nanostores'
+-
+-import { Button } from '@/components/ui/button'
+-import { Codicon } from '@/components/ui/codicon'
+-import { Tip, TipKeybindLabel } from '@/components/ui/tooltip'
+-import { useI18n } from '@/i18n'
+-import { triggerHaptic } from '@/lib/haptics'
+-import { hostHas } from '@/lib/host-capabilities'
+-import { Ear, EarOff, iconSize, Layers3, Loader2, Square } from '@/lib/icons'
+-import { cn } from '@/lib/utils'
+-import { recordAction } from '@/store/desktop-metrics'
+-import { $hudMode, closeHud, resetHudLayout } from '@/store/hud'
+-import { $wakeWord, toggleWakeWord } from '@/store/wake-word'
+-
+-import { ACTIVE_ICON_BTN, GHOST_ICON_BTN, PRIMARY_ICON_BTN } from './control-classes'
+-import type { ConversationStatus } from './hooks/use-voice-conversation'
+-import { ModelPill } from './model-pill'
+-import { sendButtonDisabled } from './paused-reply'
+-import { ReasoningPill } from './reasoning-pill'
+-import { StartVoiceButton } from './start-voice-button'
+-import type { ChatBarState, VoiceStatus } from './types'
+-import { VoiceFan } from './voice-fan'
+-import { VoiceMenu } from './voice-menu'
++import { useStore } from "@nanostores/react";
++import type { ReadableAtom } from "nanostores";
++
++import { Button } from "@/components/ui/button";
++import { Codicon } from "@/components/ui/codicon";
++import { Tip, TipKeybindLabel } from "@/components/ui/tooltip";
++import { useI18n } from "@/i18n";
++import { triggerHaptic } from "@/lib/haptics";
++import { hostHas } from "@/lib/host-capabilities";
++import { Ear, EarOff, iconSize, Layers3, Loader2, Square } from "@/lib/icons";
++import { cn } from "@/lib/utils";
++import { recordAction } from "@/store/desktop-metrics";
++import { $hudMode, closeHud, resetHudLayout } from "@/store/hud";
++import { $wakeWord, toggleWakeWord } from "@/store/wake-word";
++
++import { AvionVoiceEmbodiment } from "./avion-voice-embodiment";
++import {
++  ACTIVE_ICON_BTN,
++  GHOST_ICON_BTN,
++  PRIMARY_ICON_BTN,
++} from "./control-classes";
++import type { ConversationStatus } from "./hooks/use-voice-conversation";
++import { ModelPill } from "./model-pill";
++import { sendButtonDisabled } from "./paused-reply";
++import { ReasoningPill } from "./reasoning-pill";
++import { StartVoiceButton } from "./start-voice-button";
++import type { ChatBarState, VoiceStatus } from "./types";
++import { VoiceFan } from "./voice-fan";
++import { VoiceMenu } from "./voice-menu";
+ 
+ // Re-exported: `context-menu.tsx` and other row neighbours have always reached
+ // for these here, and the row is where they read as belonging.
+-export { ACTIVE_ICON_BTN, GHOST_ICON_BTN, ICON_BTN, PRIMARY_ICON_BTN } from './control-classes'
++export {
++  ACTIVE_ICON_BTN,
++  GHOST_ICON_BTN,
++  ICON_BTN,
++  PRIMARY_ICON_BTN,
++} from "./control-classes";
+ 
+ // iOS fires mousedown after touchend, and its default blurs the editor before
+ // submit runs. The browser-hosted Desktop keeps focus where it was so a send
+ // leaves the keyboard as it was. Native Desktop keeps the press's blur, which
+ // closes an open completion list and clears a composition the IME never ended.
+ const keepEditorFocus = (event: { preventDefault: () => void }) => {
+-  if (hostHas('keepFocusOnPress')) {
+-    event.preventDefault()
++  if (hostHas("keepFocusOnPress")) {
++    event.preventDefault();
+   }
+-}
++};
+ 
+ interface ConversationProps {
+-  active: boolean
+-  levelStore: ReadableAtom<number>
+-  muted: boolean
+-  status: ConversationStatus
+-  onEnd: () => void
+-  onStart: () => void
+-  onStopTurn: () => void
+-  onToggleMute: () => void
++  avionForm?: "orb" | "avatar";
++  reviewBeforeSending?: boolean;
++  onToggleReview?: () => void;
++  onAvionForm?: (form: "orb" | "avatar") => void;
++  active: boolean;
++  levelStore: ReadableAtom<number>;
++  muted: boolean;
++  status: ConversationStatus;
++  onEnd: () => void;
++  onStart: () => void;
++  onStopTurn: () => void;
++  onInterruptReply?: () => void;
++  onToggleMute: () => void;
+ }
+ 
+ export function ComposerControls({
+@@ -67,47 +82,52 @@
+   onDictate,
+   onQueue,
+   onSteer,
+-  onToggleAutoSpeak
++  onToggleAutoSpeak,
+ }: {
+-  autoSpeak: boolean
+-  busy: boolean
+-  busyAction: 'interrupt' | 'steer' | 'queue' | 'stop'
+-  canSubmit: boolean
++  autoSpeak: boolean;
++  busy: boolean;
++  busyAction: "interrupt" | "steer" | "queue" | "stop";
++  canSubmit: boolean;
+   /** A card parked on the session takes typed text as its answer, so queueing that text would leave the card waiting. */
+-  cardWaiting?: boolean
+-  compactModelPill?: boolean
+-  conversation: ConversationProps
+-  disabled: boolean
+-  foldVoice?: boolean
+-  hasComposerPayload: boolean
+-  hideModelPill?: boolean
+-  minimal?: boolean
++  cardWaiting?: boolean;
++  compactModelPill?: boolean;
++  conversation: ConversationProps;
++  disabled: boolean;
++  foldVoice?: boolean;
++  hasComposerPayload: boolean;
++  hideModelPill?: boolean;
++  minimal?: boolean;
+   /** Send stays usable while `disabled`: a send now is held in the queue (a reply paused for its continuation). */
+-  sendWhileDisabled?: boolean
+-  state: ChatBarState
+-  voiceStatus: VoiceStatus
+-  onDictate: () => void
+-  onQueue: () => void
+-  onSteer?: () => void
+-  onToggleAutoSpeak: () => void
++  sendWhileDisabled?: boolean;
++  state: ChatBarState;
++  voiceStatus: VoiceStatus;
++  onDictate: () => void;
++  onQueue: () => void;
++  onSteer?: () => void;
++  onToggleAutoSpeak: () => void;
+ }) {
+-  const { t } = useI18n()
+-  const c = t.composer
+-  const hudMode = useStore($hudMode)
++  const { t } = useI18n();
++  const c = t.composer;
++  const hudMode = useStore($hudMode);
+ 
+   if (conversation.active) {
+-    return <ConversationPill {...conversation} disabled={disabled} />
++    return <ConversationPill {...conversation} disabled={disabled} />;
+   }
+ 
+-  const showVoicePrimary = !busy && !hasComposerPayload
++  const showVoicePrimary = !busy && !hasComposerPayload;
+   // Steer is just send: a payload keeps the Send affordance mid-turn (it answers
+   // a waiting card). Stop only when the composer is empty and a turn is running.
+-  const showStop = busy && !hasComposerPayload
+-
+-  const showQueueButton = queueButtonVisible(busy, busyAction, hasComposerPayload, cardWaiting)
++  const showStop = busy && !hasComposerPayload;
++
++  const showQueueButton = queueButtonVisible(
++    busy,
++    busyAction,
++    hasComposerPayload,
++    cardWaiting,
++  );
+ 
+   // A waiting card takes the draft as its answer through Send, whatever the busy action.
+-  const sendLabel = composerSendLabel(busy && !cardWaiting, busyAction, c)
++  const sendLabel = composerSendLabel(busy && !cardWaiting, busyAction, c);
+ 
+   // The HUD is a Spotlight bar a few hundred pixels wide, so the four separate
+   // voice toggles fold into one menu there and leave the row to the input. A
+@@ -115,7 +135,7 @@
+   // same reason — same controls, same state, different budget. Below that
+   // even the menu goes: at `minimal` the row is the send button and nothing
+   // else, which is the one thing that must survive every width.
+-  const foldedVoice = hudMode || foldVoice
++  const foldedVoice = hudMode || foldVoice;
+ 
+   const voiceControls = foldedVoice ? (
+     <VoiceMenu
+@@ -137,23 +157,32 @@
+       state={state}
+       voiceStatus={voiceStatus}
+     />
+-  )
++  );
+ 
+   // The browser host's touch-size controls can outgrow a minimal row, so there
+   // they pack to the end and wrap. Native Desktop keeps main's single row.
+-  const browserHost = hostHas('touchSizedControls')
++  const browserHost = hostHas("touchSizedControls");
+ 
+   return (
+     <div
+-      className={cn('flex min-w-0 shrink items-center gap-(--composer-control-gap)', browserHost && 'justify-end')}
+-      style={{ flexWrap: browserHost && minimal ? 'wrap' : undefined }}
++      className={cn(
++        "flex min-w-0 shrink items-center gap-(--composer-control-gap)",
++        browserHost && "justify-end",
++      )}
++      style={{ flexWrap: browserHost && minimal ? "wrap" : undefined }}
+     >
+       {minimal ? null : (
+         <>
+           {hideModelPill ? null : (
+             <>
+-              <ModelPill compact={compactModelPill} disabled={disabled} model={state.model} />
+-              {compactModelPill ? null : <ReasoningPill disabled={disabled} model={state.model} />}
++              <ModelPill
++                compact={compactModelPill}
++                disabled={disabled}
++                model={state.model}
++              />
++              {compactModelPill ? null : (
++                <ReasoningPill disabled={disabled} model={state.model} />
++              )}
+             </>
+           )}
+           {voiceControls}
+@@ -161,7 +190,12 @@
+       )}
+       {renderSteerButton(busy, busyAction, onSteer, disabled, c.steer)}
+       {showQueueButton ? (
+-        <Tip label={<TipKeybindLabel actionId="composer.queue" text={c.queueMessage} />} placement="control">
++        <Tip
++          label={
++            <TipKeybindLabel actionId="composer.queue" text={c.queueMessage} />
++          }
++          placement="control"
++        >
+           <Button
+             aria-label={c.queueMessage}
+             className={GHOST_ICON_BTN}
+@@ -177,7 +211,11 @@
+         </Tip>
+       ) : null}
+       {showVoicePrimary ? (
+-        <StartVoiceButton disabled={disabled} label={c.startVoice} onStart={conversation.onStart} />
++        <StartVoiceButton
++          disabled={disabled}
++          label={c.startVoice}
++          onStart={conversation.onStart}
++        />
+       ) : (
+         <Tip
+           label={
+@@ -192,8 +230,17 @@
+           <Button
+             aria-label={showStop ? c.stop : sendLabel}
+             className={PRIMARY_ICON_BTN}
+-            disabled={sendButtonDisabled(disabled, canSubmit, sendWhileDisabled)}
+-            onClick={() => recordAction(showStop ? 'composer.cancel' : 'composer.send', 'click')}
++            disabled={sendButtonDisabled(
++              disabled,
++              canSubmit,
++              sendWhileDisabled,
++            )}
++            onClick={() =>
++              recordAction(
++                showStop ? "composer.cancel" : "composer.send",
++                "click",
++              )
++            }
+             onMouseDown={keepEditorFocus}
+             type="submit"
+           >
+@@ -214,36 +261,55 @@
+           things you can press. */}
+       {hudMode ? <HudWindowButtons /> : null}
+     </div>
+-  )
++  );
+ }
+ 
+ // Queue is the secondary mid-turn action: never while the primary button already queues or stops, and
+ // never while a card waits (its Send answers the card).
+ function queueButtonVisible(
+   busy: boolean,
+-  busyAction: 'interrupt' | 'steer' | 'queue' | 'stop',
++  busyAction: "interrupt" | "steer" | "queue" | "stop",
+   hasPayload: boolean,
+-  cardWaiting: boolean
++  cardWaiting: boolean,
+ ): boolean {
+-  return busy && busyAction !== 'stop' && busyAction !== 'queue' && hasPayload && !cardWaiting
++  return (
++    busy &&
++    busyAction !== "stop" &&
++    busyAction !== "queue" &&
++    hasPayload &&
++    !cardWaiting
++  );
+ }
+ 
+ function composerSendLabel(
+   busy: boolean,
+-  busyAction: 'interrupt' | 'steer' | 'queue' | 'stop',
+-  c: { redirect: string; queueMessage: string; send: string; steer: string; stop: string }
++  busyAction: "interrupt" | "steer" | "queue" | "stop",
++  c: {
++    redirect: string;
++    queueMessage: string;
++    send: string;
++    steer: string;
++    stop: string;
++  },
+ ): string {
+-  return busy ? { interrupt: c.redirect, queue: c.queueMessage, steer: c.steer, stop: c.stop }[busyAction] : c.send
++  return busy
++    ? {
++        interrupt: c.redirect,
++        queue: c.queueMessage,
++        steer: c.steer,
++        stop: c.stop,
++      }[busyAction]
++    : c.send;
+ }
+ 
+ function renderSteerButton(
+   busy: boolean,
+-  busyAction: 'interrupt' | 'steer' | 'queue' | 'stop',
++  busyAction: "interrupt" | "steer" | "queue" | "stop",
+   onSteer: (() => void) | undefined,
+   disabled: boolean,
+-  label: string
++  label: string,
+ ) {
+-  return busy && busyAction !== 'steer' && onSteer ? (
++  return busy && busyAction !== "steer" && onSteer ? (
+     <Tip label={label}>
+       <Button
+         aria-label={label}
+@@ -257,18 +323,18 @@
+         <Codicon name="debug-step-over" size="0.875rem" />
+       </Button>
+     </Tip>
+-  ) : null
++  ) : null;
+ }
+ 
+ function HudWindowButtons() {
+-  const { t } = useI18n()
++  const { t } = useI18n();
+ 
+   return (
+     <>
+       <Tip label={t.titlebar.resetHudLayout} placement="toolbar">
+         <Button
+           aria-label={t.titlebar.resetHudLayout}
+-          className={cn(GHOST_ICON_BTN, 'p-0')}
++          className={cn(GHOST_ICON_BTN, "p-0")}
+           onClick={resetHudLayout}
+           size="icon"
+           type="button"
+@@ -280,7 +346,7 @@
+       <Tip label={t.titlebar.exitHud} placement="toolbar">
+         <Button
+           aria-label={t.titlebar.exitHud}
+-          className={cn(GHOST_ICON_BTN, 'p-0')}
++          className={cn(GHOST_ICON_BTN, "p-0")}
+           onClick={closeHud}
+           size="icon"
+           type="button"
+@@ -290,36 +356,47 @@
+         </Button>
+       </Tip>
+     </>
+-  )
++  );
+ }
+ 
+ function ConversationPill({
++  avionForm,
++  onAvionForm,
++  reviewBeforeSending,
++  onToggleReview,
+   disabled,
+   levelStore,
+   muted,
+   onEnd,
++  onInterruptReply,
+   onStopTurn,
+   onToggleMute,
+-  status
++  status,
+ }: ConversationProps & { disabled: boolean }) {
+-  const { t } = useI18n()
+-  const c = t.composer
+-  const speaking = status === 'speaking'
+-  const listening = status === 'listening' && !muted
++  const { t } = useI18n();
++  const c = t.composer;
++  const speaking = status === "speaking";
++  const listening = status === "listening" && !muted;
+ 
+   const label =
+-    status === 'speaking'
++    status === "speaking"
+       ? c.speaking
+-      : status === 'transcribing'
++      : status === "transcribing"
+         ? c.transcribing
+-        : status === 'thinking'
++        : status === "thinking"
+           ? c.thinking
+           : muted
+             ? c.muted
+-            : c.listening
++            : c.listening;
+ 
+   return (
+-    <div className="ml-auto flex shrink-0 items-center gap-(--composer-control-gap)">
++    <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-(--composer-control-gap)">
++      <AvionVoiceEmbodiment label={label} muted={muted} status={status} selectedForm={avionForm} onFormChange={onAvionForm} />
++      {reviewBeforeSending !== undefined && (
++        <Button type="button" variant="ghost" aria-pressed={reviewBeforeSending} disabled={disabled} onClick={onToggleReview}>
++          Review before sending
++        </Button>
++      )}
+       {/* Keep the ear visible during voice chat — shown paused, since the
+           conversation holds the mic (the one time wake must not listen). */}
+       <WakeWordButton disabled={disabled} pausedForVoice />
+@@ -327,17 +404,21 @@
+         <Button
+           aria-label={muted ? c.unmuteMic : c.muteMic}
+           aria-pressed={muted}
+-          className={cn(GHOST_ICON_BTN, 'p-0', muted && 'bg-muted text-muted-foreground')}
++          className={cn(
++            GHOST_ICON_BTN,
++            "p-0",
++            muted && "bg-muted text-muted-foreground",
++          )}
+           disabled={disabled}
+           onClick={() => {
+-            triggerHaptic('selection')
+-            onToggleMute()
++            triggerHaptic("selection");
++            onToggleMute();
+           }}
+           size="icon"
+           type="button"
+           variant="ghost"
+         >
+-          <Codicon name={muted ? 'mic-off' : 'mic'} size="1rem" />
++          <Codicon name={muted ? "mic-off" : "mic"} size="1rem" />
+         </Button>
+       </Tip>
+       {listening && (
+@@ -346,14 +427,19 @@
+           className="h-(--composer-control-size) shrink-0 gap-1.5 rounded-full px-2.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+           disabled={disabled}
+           onClick={() => {
+-            triggerHaptic('submit')
+-            onStopTurn()
++            triggerHaptic("submit");
++            onStopTurn();
+           }}
+           type="button"
+           variant="ghost"
+         >
+-          <Square className={cn('fill-current', iconSize.xs)} />
++          <Square className={cn("fill-current", iconSize.xs)} />
+           <span>{c.stopShort}</span>
++        </Button>
++      )}
++      {speaking && onInterruptReply && (
++        <Button type="button" variant="ghost" disabled={disabled} onClick={onInterruptReply}>
++          Interrupt reply
+         </Button>
+       )}
+       <Button
+@@ -361,50 +447,62 @@
+         className="h-(--composer-control-size) gap-1.5 rounded-full bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary/90"
+         disabled={disabled}
+         onClick={() => {
+-          triggerHaptic('close')
+-          onEnd()
++          triggerHaptic("close");
++          onEnd();
+         }}
+         type="button"
+       >
+-        <ConversationIndicator levelStore={levelStore} listening={listening} speaking={speaking} />
++        <ConversationIndicator
++          levelStore={levelStore}
++          listening={listening}
++          speaking={speaking}
++        />
+         <span>{c.endShort}</span>
+       </Button>
+       <span className="sr-only" role="status">
+         {label}
+       </span>
+     </div>
+-  )
++  );
+ }
+ 
+ function ConversationIndicator({
+   levelStore,
+   listening,
+-  speaking
++  speaking,
+ }: {
+-  levelStore: ReadableAtom<number>
+-  listening: boolean
+-  speaking: boolean
++  levelStore: ReadableAtom<number>;
++  listening: boolean;
++  speaking: boolean;
+ }) {
+   // Only the indicator subscribes to the audio meter. The level used to be
+   // React state in ChatBar, so every meter report re-rendered the composer.
+-  const level = useStore(levelStore)
++  const level = useStore(levelStore);
+ 
+   if (speaking) {
+-    return <Loader2 className={cn('animate-spin', iconSize.xs)} />
++    return <Loader2 className={cn("animate-spin", iconSize.xs)} />;
+   }
+ 
+-  const bars = [0.55, 0.85, 1, 0.85, 0.55]
+-  const normalized = Math.max(0, Math.min(level, 1))
++  const bars = [0.55, 0.85, 1, 0.85, 0.55];
++  const normalized = Math.max(0, Math.min(level, 1));
+ 
+   return (
+     <span aria-hidden="true" className="flex h-3 items-center gap-0.5">
+       {bars.map((weight, index) => {
+-        const height = listening ? 0.3 + Math.min(0.7, normalized * weight) : 0.3
+-
+-        return <span className="w-0.5 rounded-full bg-current" key={index} style={{ height: `${height * 100}%` }} />
++        const height = listening
++          ? 0.3 + Math.min(0.7, normalized * weight)
++          : 0.3;
++
++        return (
++          <span
++            className="w-0.5 rounded-full bg-current"
++            key={index}
++            style={{ height: `${height * 100}%` }}
++          />
++        );
+       })}
+     </span>
+-  )
++  );
+ }
+ 
+ // "Hey Hermes" wake-word toggle. ALWAYS rendered — the ear never hides. A
+@@ -416,38 +514,53 @@
+ // the mic — the one time wake genuinely must not listen). Backend refusals
+ // ({started:false, reason}) keep the toggle off and put the reason/hint in
+ // the tooltip.
+-function WakeWordButton({ disabled, pausedForVoice = false }: { disabled: boolean; pausedForVoice?: boolean }) {
+-  const { t } = useI18n()
+-  const c = t.composer
+-  const wake = useStore($wakeWord)
+-
+-  const phrase = wake.phrase || 'hey hermes'
++function WakeWordButton({
++  disabled,
++  pausedForVoice = false,
++}: {
++  disabled: boolean;
++  pausedForVoice?: boolean;
++}) {
++  const { t } = useI18n();
++  const c = t.composer;
++  const wake = useStore($wakeWord);
++
++  const phrase = wake.phrase || "hey hermes";
+ 
+   const label = pausedForVoice
+     ? c.wakeWordPausedVoice(phrase)
+     : wake.listening
+       ? c.wakeWordListening(phrase)
+-      : c.wakeWordOff(phrase)
+-
+-  const tooltip = !pausedForVoice && wake.notice ? `${label} — ${wake.notice}` : label
++      : c.wakeWordOff(phrase);
++
++  const tooltip =
++    !pausedForVoice && wake.notice ? `${label} — ${wake.notice}` : label;
+ 
+   return (
+     <Tip label={tooltip} placement="control">
+       <Button
+         aria-label={label}
+         aria-pressed={wake.listening && !pausedForVoice}
+-        className={cn(GHOST_ICON_BTN, 'p-0', wake.listening && !pausedForVoice && ACTIVE_ICON_BTN)}
++        className={cn(
++          GHOST_ICON_BTN,
++          "p-0",
++          wake.listening && !pausedForVoice && ACTIVE_ICON_BTN,
++        )}
+         disabled={disabled || pausedForVoice || wake.pending}
+         onClick={() => {
+-          triggerHaptic(wake.listening ? 'close' : 'open')
+-          void toggleWakeWord()
++          triggerHaptic(wake.listening ? "close" : "open");
++          void toggleWakeWord();
+         }}
+         size="icon"
+         type="button"
+         variant="ghost"
+       >
+-        {wake.listening && !pausedForVoice ? <Ear className={iconSize.sm} /> : <EarOff className={iconSize.sm} />}
++        {wake.listening && !pausedForVoice ? (
++          <Ear className={iconSize.sm} />
++        ) : (
++          <EarOff className={iconSize.sm} />
++        )}
+       </Button>
+     </Tip>
+-  )
+-}
++  );
++}
+--- a/apps/desktop/src/app/chat/composer/controls.test.tsx
++++ b/apps/desktop/src/app/chat/composer/controls.test.tsx
+@@ -1,23 +1,29 @@
+-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+-import { atom } from 'nanostores'
+-import { afterEach, describe, expect, it, vi } from 'vitest'
+-
+-import type { ChatBarState } from '@/app/chat/composer/types'
+-import { I18nProvider } from '@/i18n'
+-import { $hudMode } from '@/store/hud'
+-import { applyWakeStartResult, applyWakeStatus, resetWakeWordState } from '@/store/wake-word'
+-
+-import { ComposerControls } from './controls'
+-
+-vi.mock('./model-pill', () => ({ ModelPill: () => null }))
++import { cleanup, fireEvent, render, screen } from "@testing-library/react";
++import { atom } from "nanostores";
++import { afterEach, describe, expect, it, vi } from "vitest";
++
++import type { ChatBarState } from "@/app/chat/composer/types";
++import { I18nProvider } from "@/i18n";
++import { $hudMode } from "@/store/hud";
++import {
++  applyWakeStartResult,
++  applyWakeStatus,
++  resetWakeWordState,
++} from "@/store/wake-word";
++
++import { ComposerControls } from "./controls";
++
++vi.mock("./model-pill", () => ({ ModelPill: () => null }));
+ 
+ const state: ChatBarState = {
+-  model: { canSwitch: false, model: '', provider: '' },
+-  tools: { enabled: false, label: '' },
+-  voice: { active: false, enabled: false }
+-}
+-
+-function renderControls(overrides: Partial<React.ComponentProps<typeof ComposerControls>> = {}) {
++  model: { canSwitch: false, model: "", provider: "" },
++  tools: { enabled: false, label: "" },
++  voice: { active: false, enabled: false },
++};
++
++function renderControls(
++  overrides: Partial<React.ComponentProps<typeof ComposerControls>> = {},
++) {
+   return render(
+     <I18nProvider configClient={null} initialLocale="en">
+       <ComposerControls
+@@ -33,7 +39,7 @@
+           onStart: vi.fn(),
+           onStopTurn: vi.fn(),
+           onToggleMute: vi.fn(),
+-          status: 'idle'
++          status: "idle",
+         }}
+         disabled={false}
+         hasComposerPayload={true}
+@@ -44,198 +50,291 @@
+         voiceStatus="idle"
+         {...overrides}
+       />
+-    </I18nProvider>
+-  )
++    </I18nProvider>,
++  );
+ }
+ 
++describe("Avion conversation embodiment", () => {
++  it("shows the native speaking state, switches form, and ends through the existing owner", () => {
++    const onEnd = vi.fn();
++    const onStart = vi.fn();
++    renderControls({
++      conversation: {
++        active: true,
++        levelStore: atom(0),
++        muted: false,
++        status: "speaking",
++        onEnd,
++        onStart,
++        onStopTurn: vi.fn(),
++        onToggleMute: vi.fn(),
++      },
++    });
++    const form = screen.getByRole("group", { name: "Avion appearance" });
++    expect(form.getAttribute("data-voice-state")).toBe("speaking");
++    expect(screen.getByRole("img", { name: "Avion orb" })).toBeTruthy();
++    fireEvent.click(screen.getByRole("button", { name: "Anime avatar" }));
++    expect(
++      screen.getByRole("img", { name: "Avion anime avatar" }),
++    ).toBeTruthy();
++    expect(screen.queryByRole("img", { name: "Avion orb" })).toBeNull();
++    expect(form.getAttribute("data-voice-state")).toBe("speaking");
++    expect(onStart).not.toHaveBeenCalled();
++    fireEvent.click(
++      screen.getByRole("button", { name: "End voice conversation" }),
++    );
++    expect(onEnd).toHaveBeenCalledTimes(1);
++  });
++});
++
+ async function expectShortcutTooltip(label: string, shortcut: string) {
+-  fireEvent.pointerMove(screen.getByLabelText(label), { pointerType: 'mouse' })
+-
+-  const tooltip = await screen.findByRole('tooltip')
+-
+-  expect(tooltip.textContent).toContain(label)
+-  expect(tooltip.textContent).toContain(shortcut)
++  fireEvent.pointerMove(screen.getByLabelText(label), { pointerType: "mouse" });
++
++  const tooltip = await screen.findByRole("tooltip");
++
++  expect(tooltip.textContent).toContain(label);
++  expect(tooltip.textContent).toContain(shortcut);
+ }
+ 
+ afterEach(() => {
+-  cleanup()
+-  $hudMode.set(false)
+-})
++  cleanup();
++  $hudMode.set(false);
++});
+ 
+ // The HUD is a Spotlight bar a few hundred pixels wide: the voice controls
+ // fold into one menu there, and the way out of HUD mode joins the row instead
+ // of floating above the bar in a reserved strip. The docked composer keeps the
+ // mic inline, with the other voice toggles fanned out of it on hover, and
+ // shows no exit.
+-describe('HUD mode', () => {
+-  it('keeps the mic inline, fans the toggles on hover, and offers no exit in the docked composer', async () => {
+-    renderControls()
+-
+-    const mic = screen.getByLabelText('Voice dictation')
+-
+-    expect(mic).toBeTruthy()
+-    expect(screen.queryByLabelText('Read replies aloud')).toBeNull()
+-
+-    fireEvent.pointerEnter(mic.parentElement!)
+-
+-    expect(await screen.findByLabelText('Read replies aloud')).toBeTruthy()
+-    expect(screen.getByLabelText('Wake word "hey hermes"')).toBeTruthy()
+-    expect(screen.queryByLabelText('Exit HUD mode')).toBeNull()
+-    expect(screen.queryByLabelText('Reset HUD size and position')).toBeNull()
++describe("HUD mode", () => {
++  it("keeps the mic inline, fans the toggles on hover, and offers no exit in the docked composer", async () => {
++    renderControls();
++
++    const mic = screen.getByLabelText("Voice dictation");
++
++    expect(mic).toBeTruthy();
++    expect(screen.queryByLabelText("Read replies aloud")).toBeNull();
++
++    fireEvent.pointerEnter(mic.parentElement!);
++
++    expect(await screen.findByLabelText("Read replies aloud")).toBeTruthy();
++    expect(screen.getByLabelText('Wake word "hey hermes"')).toBeTruthy();
++    expect(screen.queryByLabelText("Exit HUD mode")).toBeNull();
++    expect(screen.queryByLabelText("Reset HUD size and position")).toBeNull();
+     // No folded menu trigger — the fan's group shares the "Voice" name.
+-    expect(screen.queryByRole('button', { name: 'Voice' })).toBeNull()
+-  })
+-
+-  it('folds them into one menu and offers the way out in the HUD', () => {
+-    $hudMode.set(true)
+-    renderControls()
+-
+-    expect(screen.getByLabelText('Voice')).toBeTruthy()
+-    expect(screen.getByLabelText('Reset HUD size and position')).toBeTruthy()
+-    expect(screen.getByLabelText('Exit HUD mode')).toBeTruthy()
++    expect(screen.queryByRole("button", { name: "Voice" })).toBeNull();
++  });
++
++  it("folds them into one menu and offers the way out in the HUD", () => {
++    $hudMode.set(true);
++    renderControls();
++
++    expect(screen.getByLabelText("Voice")).toBeTruthy();
++    expect(screen.getByLabelText("Reset HUD size and position")).toBeTruthy();
++    expect(screen.getByLabelText("Exit HUD mode")).toBeTruthy();
+ 
+     // Folded away, not duplicated — the whole point is the row's width back.
+-    expect(screen.queryByLabelText('Voice dictation')).toBeNull()
+-    expect(screen.queryByLabelText('Read replies aloud')).toBeNull()
+-  })
++    expect(screen.queryByLabelText("Voice dictation")).toBeNull();
++    expect(screen.queryByLabelText("Read replies aloud")).toBeNull();
++  });
+ 
+   // A collapsed menu that looked idle while the mic was open would be a worse
+   // trade than the space it saves, so the trigger reports the live state.
+-  it('reports a live voice state on the collapsed trigger', () => {
+-    $hudMode.set(true)
+-    renderControls({ voiceStatus: 'recording' })
+-
+-    expect(screen.getByLabelText('Stop dictation')).toBeTruthy()
+-    expect(screen.queryByLabelText('Voice')).toBeNull()
+-  })
+-})
++  it("reports a live voice state on the collapsed trigger", () => {
++    $hudMode.set(true);
++    renderControls({ voiceStatus: "recording" });
++
++    expect(screen.getByLabelText("Stop dictation")).toBeTruthy();
++    expect(screen.queryByLabelText("Voice")).toBeNull();
++  });
++});
+ 
+ // A tile can be narrower than the controls cost, and the row is inside an
+ // overflow-hidden surface — so anything that doesn't fold gets clipped off the
+ // right edge, send button first. The ladder keeps going past `stacked`: voice
+ // folds into the same menu the HUD uses, then the model pill drops. Send is
+ // the last thing standing.
+-describe('narrow tiles', () => {
+-  it('folds the voice controls into one menu without entering HUD mode', () => {
+-    renderControls({ foldVoice: true })
+-
+-    expect(screen.getByLabelText('Voice')).toBeTruthy()
+-    expect(screen.queryByLabelText('Voice dictation')).toBeNull()
+-    expect(screen.queryByLabelText('Read replies aloud')).toBeNull()
++describe("narrow tiles", () => {
++  it("folds the voice controls into one menu without entering HUD mode", () => {
++    renderControls({ foldVoice: true });
++
++    expect(screen.getByLabelText("Voice")).toBeTruthy();
++    expect(screen.queryByLabelText("Voice dictation")).toBeNull();
++    expect(screen.queryByLabelText("Read replies aloud")).toBeNull();
+ 
+     // Folding is a width decision, not the HUD: no exit affordance appears.
+-    expect(screen.queryByLabelText('Exit HUD mode')).toBeNull()
+-  })
+-
+-  it('keeps Send at the tightest width, with everything else dropped', () => {
+-    renderControls({ foldVoice: true, minimal: true })
+-
+-    expect(screen.getByLabelText('Send')).toBeTruthy()
+-    expect(screen.queryByLabelText('Voice')).toBeNull()
+-  })
+-
+-  it('keeps Stop reachable mid-turn at the tightest width', () => {
+-    renderControls({ busy: true, busyAction: 'stop', foldVoice: true, hasComposerPayload: false, minimal: true })
+-
+-    expect(screen.getByLabelText('Stop')).toBeTruthy()
+-  })
+-})
+-
+-describe('ComposerControls shortcut tooltips', () => {
+-  it('labels busy Send with the effective configured action', async () => {
+-    renderControls({ busy: true, busyAction: 'steer' })
+-
+-    await expectShortcutTooltip('Steer the current run', '↵')
+-  })
++    expect(screen.queryByLabelText("Exit HUD mode")).toBeNull();
++  });
++
++  it("keeps Send at the tightest width, with everything else dropped", () => {
++    renderControls({ foldVoice: true, minimal: true });
++
++    expect(screen.getByLabelText("Send")).toBeTruthy();
++    expect(screen.queryByLabelText("Voice")).toBeNull();
++  });
++
++  it("keeps Stop reachable mid-turn at the tightest width", () => {
++    renderControls({
++      busy: true,
++      busyAction: "stop",
++      foldVoice: true,
++      hasComposerPayload: false,
++      minimal: true,
++    });
++
++    expect(screen.getByLabelText("Stop")).toBeTruthy();
++  });
++});
++
++describe("ComposerControls shortcut tooltips", () => {
++  it("labels busy Send with the effective configured action", async () => {
++    renderControls({ busy: true, busyAction: "steer" });
++
++    await expectShortcutTooltip("Steer the current run", "↵");
++  });
+ 
+   // A reply paused for its continuation holds a send in the queue, even while the
+   // backend restarts and the composer is otherwise disabled.
+-  it('keeps Send usable while disabled when a send would be held for a paused reply', () => {
+-    renderControls({ disabled: true, sendWhileDisabled: true })
+-
+-    expect((screen.getByLabelText('Send') as HTMLButtonElement).disabled).toBe(false)
+-  })
+-
+-  it('disables Send while disabled otherwise', () => {
+-    renderControls({ disabled: true })
+-
+-    expect((screen.getByLabelText('Send') as HTMLButtonElement).disabled).toBe(true)
+-  })
+-
+-  it('shows Stop only when the composer is empty mid-turn', async () => {
+-    renderControls({ busy: true, busyAction: 'stop', canSubmit: true, hasComposerPayload: false })
+-
+-    await expectShortcutTooltip('Stop', '↵')
+-  })
+-
+-  it('answers a waiting card with Send when the draft has text, and offers no Queue', () => {
+-    renderControls({ busy: true, busyAction: 'queue', cardWaiting: true, hasComposerPayload: true })
+-
+-    expect(screen.getByLabelText('Send')).toBeTruthy()
+-    expect(screen.queryByLabelText('Stop')).toBeNull()
+-    expect(screen.queryByLabelText('Queue message')).toBeNull()
+-  })
+-
+-  it('keeps Stop enabled while a card waits and the draft is empty', () => {
+-    renderControls({ busy: true, busyAction: 'stop', canSubmit: true, cardWaiting: true, hasComposerPayload: false })
+-
+-    expect(screen.getByLabelText('Stop').hasAttribute('disabled')).toBe(false)
+-  })
+-
+-  it('shows Ctrl+Enter for Queue as the secondary mid-turn action', async () => {
+-    renderControls({ busy: true, busyAction: 'interrupt' })
+-
+-    await expectShortcutTooltip('Queue message', 'Ctrl+↵')
+-  })
+-
+-  it('hides Queue while idle even if the composer has a payload', () => {
+-    renderControls({ busy: false, busyAction: 'queue', hasComposerPayload: true })
+-
+-    expect(screen.queryByLabelText('Queue message')).toBeNull()
+-    expect(screen.getByLabelText('Send')).toBeTruthy()
+-  })
+-})
+-
+-describe('wake-word ear visibility', () => {
++  it("keeps Send usable while disabled when a send would be held for a paused reply", () => {
++    renderControls({ disabled: true, sendWhileDisabled: true });
++
++    expect((screen.getByLabelText("Send") as HTMLButtonElement).disabled).toBe(
++      false,
++    );
++  });
++
++  it("disables Send while disabled otherwise", () => {
++    renderControls({ disabled: true });
++
++    expect((screen.getByLabelText("Send") as HTMLButtonElement).disabled).toBe(
++      true,
++    );
++  });
++
++  it("shows Stop only when the composer is empty mid-turn", async () => {
++    renderControls({
++      busy: true,
++      busyAction: "stop",
++      canSubmit: true,
++      hasComposerPayload: false,
++    });
++
++    await expectShortcutTooltip("Stop", "↵");
++  });
++
++  it("answers a waiting card with Send when the draft has text, and offers no Queue", () => {
++    renderControls({
++      busy: true,
++      busyAction: "queue",
++      cardWaiting: true,
++      hasComposerPayload: true,
++    });
++
++    expect(screen.getByLabelText("Send")).toBeTruthy();
++    expect(screen.queryByLabelText("Stop")).toBeNull();
++    expect(screen.queryByLabelText("Queue message")).toBeNull();
++  });
++
++  it("keeps Stop enabled while a card waits and the draft is empty", () => {
++    renderControls({
++      busy: true,
++      busyAction: "stop",
++      canSubmit: true,
++      cardWaiting: true,
++      hasComposerPayload: false,
++    });
++
++    expect(screen.getByLabelText("Stop").hasAttribute("disabled")).toBe(false);
++  });
++
++  it("shows Ctrl+Enter for Queue as the secondary mid-turn action", async () => {
++    renderControls({ busy: true, busyAction: "interrupt" });
++
++    await expectShortcutTooltip("Queue message", "Ctrl+↵");
++  });
++
++  it("hides Queue while idle even if the composer has a payload", () => {
++    renderControls({
++      busy: false,
++      busyAction: "queue",
++      hasComposerPayload: true,
++    });
++
++    expect(screen.queryByLabelText("Queue message")).toBeNull();
++    expect(screen.getByLabelText("Send")).toBeTruthy();
++  });
++});
++
++describe("wake-word ear visibility", () => {
+   afterEach(() => {
+-    resetWakeWordState()
+-  })
++    resetWakeWordState();
++  });
+ 
+   // The ear lives in the mic's fan now: hover the mic to reach it.
+   const findEar = async () => {
+-    fireEvent.pointerEnter(screen.getByLabelText('Voice dictation').parentElement!)
+-
+-    return screen.findByLabelText('Wake word "hey hermes"')
+-  }
+-
+-  it('stays reachable during a busy agent turn', async () => {
+-    applyWakeStatus({ available: true, enabled: true, listening: true, phrase: 'hey hermes' })
+-    renderControls({ busy: true, busyAction: 'stop' })
+-
+-    expect((await findEar()).getAttribute('aria-pressed')).toBe('true')
+-  })
+-
+-  it('stays reachable (enabled in config) even when a start was refused', async () => {
+-    applyWakeStatus({ available: true, enabled: true, listening: false, phrase: 'hey hermes' })
++    fireEvent.pointerEnter(
++      screen.getByLabelText("Voice dictation").parentElement!,
++    );
++
++    return screen.findByLabelText('Wake word "hey hermes"');
++  };
++
++  it("stays reachable during a busy agent turn", async () => {
++    applyWakeStatus({
++      available: true,
++      enabled: true,
++      listening: true,
++      phrase: "hey hermes",
++    });
++    renderControls({ busy: true, busyAction: "stop" });
++
++    expect((await findEar()).getAttribute("aria-pressed")).toBe("true");
++  });
++
++  it("stays reachable (enabled in config) even when a start was refused", async () => {
++    applyWakeStatus({
++      available: true,
++      enabled: true,
++      listening: false,
++      phrase: "hey hermes",
++    });
+     // Transient refusal marks available false but enabled keeps it mounted.
+-    applyWakeStartResult({ hint: 'mic busy', reason: 'unavailable', started: false })
+-    renderControls()
+-
+-    expect((await findEar()).getAttribute('aria-pressed')).toBe('false')
+-  })
+-
+-  it('stays reachable (never hides) even when unavailable and not enabled', async () => {
+-    applyWakeStatus({ available: false, enabled: false, listening: false, phrase: 'hey hermes' })
+-    applyWakeStartResult({ hint: 'run `hermes tools` (Voice section)', reason: 'unavailable', started: false })
+-    renderControls()
++    applyWakeStartResult({
++      hint: "mic busy",
++      reason: "unavailable",
++      started: false,
++    });
++    renderControls();
++
++    expect((await findEar()).getAttribute("aria-pressed")).toBe("false");
++  });
++
++  it("stays reachable (never hides) even when unavailable and not enabled", async () => {
++    applyWakeStatus({
++      available: false,
++      enabled: false,
++      listening: false,
++      phrase: "hey hermes",
++    });
++    applyWakeStartResult({
++      hint: "run `hermes tools` (Voice section)",
++      reason: "unavailable",
++      started: false,
++    });
++    renderControls();
+ 
+     // The ear ALWAYS shows so the user can click to enable; a refused start
+     // never hides the control.
+-    expect(((await findEar()) as HTMLButtonElement).disabled).toBe(false)
+-  })
+-
+-  it('shows a disabled paused ear inside the voice-conversation pill', () => {
+-    applyWakeStatus({ available: true, enabled: true, listening: true, phrase: 'hey hermes' })
++    expect(((await findEar()) as HTMLButtonElement).disabled).toBe(false);
++  });
++
++  it("shows a disabled paused ear inside the voice-conversation pill", () => {
++    applyWakeStatus({
++      available: true,
++      enabled: true,
++      listening: true,
++      phrase: "hey hermes",
++    });
+     renderControls({
+       conversation: {
+         active: true,
+@@ -245,11 +344,13 @@
+         onStart: vi.fn(),
+         onStopTurn: vi.fn(),
+         onToggleMute: vi.fn(),
+-        status: 'listening'
+-      }
+-    })
+-
+-    const ear = screen.getByLabelText('Wake word: "hey hermes" — paused during voice chat')
+-    expect((ear as HTMLButtonElement).disabled).toBe(true)
+-  })
+-})
++        status: "listening",
++      },
++    });
++
++    const ear = screen.getByLabelText(
++      'Wake word: "hey hermes" — paused during voice chat',
++    );
++    expect((ear as HTMLButtonElement).disabled).toBe(true);
++  });
++});
+--- /dev/null
++++ b/apps/desktop/src/app/chat/composer/avion-voice-embodiment.tsx
+@@ -0,0 +1,340 @@
++import { useId, useState } from "react";
++
++import type { ConversationStatus } from "./hooks/use-voice-conversation";
++
++import "./avion-voice-embodiment.css";
++
++// This view never owns audio, a turn, or a connection. It only shows the
++// composer's current voice state and keeps local appearance preferences.
++export function AvionVoiceEmbodiment({
++  status,
++  muted,
++  label,
++  selectedForm,
++  onFormChange,
++}: {
++  status: ConversationStatus;
++  muted: boolean;
++  label: string;
++  selectedForm?: "orb" | "avatar";
++  onFormChange?: (form: "orb" | "avatar") => void;
++}) {
++  const [localForm, setLocalForm] = useState<"orb" | "avatar">("orb");
++  const form = selectedForm ?? localForm;
++  const setForm = onFormChange ?? setLocalForm;
++  const [palette, setPalette] = useState<"obsidian" | "celestial">("obsidian");
++  const uid = useId();
++  const voiceState =
++    muted && (status === "listening" || status === "idle") ? "muted" : status;
++
++  return (
++    <div
++      aria-label="Avion appearance"
++      role="group"
++      className="avion-voice"
++      data-palette={palette}
++      data-voice-state={voiceState}
++    >
++      {form === "orb" ? (
++        <svg
++          className="avion-voice-art"
++          viewBox="0 0 460 460"
++          role="img"
++          aria-label="Avion orb"
++        >
++          <defs>
++            <radialGradient id={uid + "-shell"} cx="39%" cy="31%" r="69%">
++              <stop stopColor="var(--star)" />
++              <stop offset=".16" stopColor="var(--a)" />
++              <stop offset=".43" stopColor="var(--b)" />
++              <stop offset=".74" stopColor="var(--core)" />
++              <stop offset=".94" stopColor="var(--b)" />
++              <stop offset="1" stopColor="var(--a)" />
++            </radialGradient>
++            <clipPath id={uid + "-sphere"}>
++              <circle cx="230" cy="230" r="83" />
++            </clipPath>
++          </defs>
++          <g fill="none" stroke="var(--a)">
++            <circle cx="230" cy="230" r="179" opacity=".2" />
++            <circle
++              cx="230"
++              cy="230"
++              r="161"
++              strokeDasharray="1 8"
++              opacity=".62"
++            />
++            <path d="M35 230h390M230 35v390" opacity=".13" />
++            <ellipse
++              cx="230"
++              cy="230"
++              rx="157"
++              ry="57"
++              transform="rotate(-37 230 230)"
++              opacity=".42"
++            />
++            <ellipse
++              cx="230"
++              cy="230"
++              rx="148"
++              ry="57"
++              transform="rotate(43 230 230)"
++              opacity=".32"
++            />
++            <g className="orbit">
++              <circle
++                cx="230"
++                cy="230"
++                r="144"
++                strokeDasharray="91 52 5 32"
++                opacity=".78"
++              />
++              <circle
++                cx="230"
++                cy="230"
++                r="112"
++                strokeDasharray="3 5"
++                opacity=".31"
++              />
++              <circle cx="230" cy="86" r="3" className="dot" />
++              <circle cx="86" cy="230" r="2" className="dot" />
++            </g>
++          </g>
++          <g className="orb-shell">
++            <circle
++              cx="230"
++              cy="230"
++              r="83"
++              fill={`url(#${uid}-shell)`}
++              stroke="var(--a)"
++            />
++            <g
++              clipPath={`url(#${uid}-sphere)`}
++              fill="none"
++              stroke="var(--star)"
++              opacity=".28"
++            >
++              <ellipse
++                cx="230"
++                cy="230"
++                rx="60"
++                ry="83"
++                transform="rotate(28 230 230)"
++              />
++              <ellipse
++                cx="230"
++                cy="230"
++                rx="26"
++                ry="83"
++                transform="rotate(28 230 230)"
++              />
++              <ellipse
++                cx="230"
++                cy="230"
++                rx="88"
++                ry="28"
++                transform="rotate(28 230 230)"
++              />
++              <path d="M149 199q55 45 161 31m-156 43q75 36 145-5m-124-97q71 37 110 25" />
++            </g>
++            <path
++              d="M179 187q22-30 54-27"
++              fill="none"
++              stroke="var(--star)"
++              strokeLinecap="round"
++              opacity=".7"
++            />
++            <path
++              d="m230 211 10 19-10 19-10-19z"
++              fill="var(--star)"
++              opacity=".74"
++            />
++          </g>
++        </svg>
++      ) : (
++        <svg
++          className="avion-voice-art"
++          viewBox="0 0 460 460"
++          role="img"
++          aria-label="Avion anime avatar"
++        >
++          <defs>
++            <linearGradient id={uid + "-skin"} x2=".8" y2="1">
++              <stop stopColor="#ffe6d7" />
++              <stop offset="1" stopColor="#d49690" />
++            </linearGradient>
++            <linearGradient id={uid + "-tint"} x2="1" y2="1">
++              <stop stopColor="var(--hair2)" />
++              <stop offset="1" stopColor="var(--hair)" />
++            </linearGradient>
++          </defs>
++          <g fill="none" stroke="var(--a)">
++            <circle cx="230" cy="204" r="139" opacity=".45" />
++            <circle
++              cx="230"
++              cy="204"
++              r="157"
++              opacity=".35"
++              strokeDasharray="2 7"
++            />
++            <path d="M75 204h310M230 49v310" opacity=".18" />
++            <path
++              d="M82 205l-11-10-11 10 11 10zm310 0-11-10-11 10 11 10z"
++              opacity=".8"
++            />
++          </g>
++          <path
++            className="hair"
++            d="M141 149q10-85 88-82 82-1 96 82l8 145 24 56-65-14-60 29-81-29-44 12 23-60z"
++          />
++          <path
++            className="coat"
++            d="M96 454l13-42q14-39 68-55l34-29h39l32 28q60 17 72 55l11 43z"
++          />
++          <path
++            d="M206 289h49l5 46 23 23-53 50-54-50 24-22z"
++            fill={`url(#${uid}-skin)`}
++            stroke="#975f68"
++            strokeWidth="1.5"
++          />
++          <path
++            d="m200 333 30 40 28-40 26 23-18 64-36 34-43-38-14-61z"
++            className="coat"
++          />
++          <path
++            d="M174 359l15 52 41 39 38-38 15-53M113 426l50-35m183 35-54-34"
++            stroke="var(--a)"
++            opacity=".74"
++            fill="none"
++            strokeWidth="2"
++          />
++          <path className="dot" d="m230 390 9 12-9 12-9-12z" />
++          <g className="head">
++            <path
++              d="M159 211q-27-17-19 16 3 17 23 22m137-39q26-16 19 16-4 18-24 23"
++              fill={`url(#${uid}-skin)`}
++              stroke="#975f68"
++              strokeWidth="1.5"
++            />
++            <path
++              d="M155 182q2-81 76-78 72 0 76 74l-6 57q-4 30-27 53l-31 21q-13 8-27 0l-30-21q-26-24-29-54z"
++              fill={`url(#${uid}-skin)`}
++              stroke="#975f68"
++              strokeWidth="1.7"
++            />
++            <path
++              d="M171 204q19-13 39-3m39 0q20-10 39 3"
++              fill="none"
++              stroke="#5d3d4e"
++              strokeWidth="3"
++              strokeLinecap="round"
++            />
++            <path
++              d="M171 220q18-15 40 1-18 17-37 7zm78 1q20-16 40-1l-3 8q-20 10-37-7z"
++              fill="#fff3e9"
++              stroke="#372333"
++              strokeWidth="2"
++            />
++            <ellipse cx="194" cy="222" rx="9" ry="10" className="iris" />
++            <ellipse cx="266" cy="222" rx="9" ry="10" className="iris" />
++            <ellipse cx="194" cy="223" rx="4" ry="7" fill="#29152a" />
++            <ellipse cx="266" cy="223" rx="4" ry="7" fill="#29152a" />
++            <path
++              d="M188 216h5m67 0h5"
++              stroke="white"
++              strokeWidth="3"
++              strokeLinecap="round"
++            />
++            <path
++              d="M171 220q17-16 40 1m38 0q22-17 40-1"
++              fill="none"
++              stroke="#372333"
++              strokeWidth="3.5"
++            />
++            <path
++              d="m230 225-5 23 7 2"
++              fill="none"
++              stroke="#aa7775"
++              strokeWidth="1.5"
++            />
++            <path
++              d="M219 270q11 4 23-1"
++              className="mouth-rest"
++              fill="none"
++              stroke="#804851"
++              strokeWidth="2"
++              strokeLinecap="round"
++            />
++            <ellipse
++              cx="231"
++              cy="270"
++              rx="9"
++              ry="5"
++              className="mouth-active"
++              fill="#753b50"
++            />
++            <path
++              d="M143 244q-13-31-2-92 17-86 94-76 83 6 86 116l-11 64-11-34-2-37q-23-12-42-40l9 43q-32-16-48-47-8 34-51 57l7-32q-14 18-17 47l-5 49z"
++              fill={`url(#${uid}-tint)`}
++              stroke="var(--hair2)"
++              strokeWidth="2"
++            />
++            <path
++              d="M152 178q20-73 80-89m-68 104q39-36 48-65m24-26q11 42 56 78m-19-71q30 31 33 66"
++              fill="none"
++              stroke="var(--star)"
++              opacity=".26"
++              strokeWidth="1.7"
++            />
++            <path
++              d="M304 238l10 18-9 19-8-19z"
++              fill="var(--a)"
++              stroke="var(--star)"
++            />
++            <path
++              d="m285 154 17-13m-13 19 17-13"
++              stroke="var(--a)"
++              strokeWidth="2.5"
++            />
++          </g>
++          <g className="talk-bars" stroke="var(--a)" strokeWidth="2">
++            <path d="M70 266v24m7-30v36m7-25v14m292-19v24m7-30v36m7-25v14" />
++          </g>
++        </svg>
++      )}
++      <div>
++        <p className="avion-voice-state" aria-hidden="true">
++          {label}
++        </p>
++        <div className="avion-voice-buttons">
++          <button
++            type="button"
++            aria-pressed={form === "orb"}
++            onClick={() => setForm("orb")}
++          >
++            Orb
++          </button>
++          <button
++            type="button"
++            aria-pressed={form === "avatar"}
++            onClick={() => setForm("avatar")}
++          >
++            Anime avatar
++          </button>
++          <button
++            type="button"
++            aria-label="Celestial palette"
++            aria-pressed={palette === "celestial"}
++            onClick={() =>
++              setPalette((value) =>
++                value === "obsidian" ? "celestial" : "obsidian",
++              )
++            }
++          >
++            ✦
++          </button>
++        </div>
++      </div>
++    </div>
++  );
++}
+--- /dev/null
++++ b/apps/desktop/src/app/chat/composer/avion-voice-embodiment.css
+@@ -0,0 +1,149 @@
++.avion-voice {
++  --a: #ff7585;
++  --b: #9b2240;
++  --star: #ffdbb8;
++  --core: #260511;
++  --hair: #282031;
++  --hair2: #582735;
++  --coat: #1c1523;
++  --avion-bg: #211118;
++  --avion-text: #fff2ee;
++  display: flex;
++  align-items: center;
++  gap: 0.45rem;
++  min-width: 0;
++  padding: 0.2rem 0.45rem;
++  border: 1px solid color-mix(in srgb, var(--a) 45%, transparent);
++  border-radius: 0.75rem;
++  background: var(--avion-bg);
++  color: var(--avion-text);
++}
++.avion-voice[data-palette="celestial"] {
++  --a: #935a20;
++  --b: #bd7b31;
++  --star: #79430d;
++  --core: #f7d887;
++  --hair: #eee0cd;
++  --hair2: #96734d;
++  --coat: #44334b;
++  --avion-bg: #fff4df;
++  --avion-text: #302315;
++}
++.avion-voice-art {
++  display: block;
++  width: 3.75rem;
++  height: 3.75rem;
++  flex: none;
++}
++.avion-voice-buttons {
++  display: flex;
++  flex-wrap: wrap;
++  gap: 0.2rem;
++}
++.avion-voice button {
++  border: 1px solid transparent;
++  border-radius: 0.35rem;
++  min-height: 1.75rem;
++  padding: 0 0.35rem;
++  font-size: 0.6875rem;
++  line-height: 1.1;
++}
++.avion-voice button[aria-pressed="true"] {
++  border-color: var(--a);
++}
++.avion-voice button:focus-visible {
++  outline: 2px solid var(--a);
++  outline-offset: 1px;
++}
++.avion-voice-state {
++  margin: 0 0 0.15rem;
++  font-size: 0.75rem;
++  font-weight: 600;
++}
++.avion-voice .dot {
++  fill: var(--star);
++}
++.avion-voice .orbit {
++  transform-box: view-box;
++  transform-origin: 230px 230px;
++  animation: avion-rotate 32s linear infinite;
++}
++.avion-voice .orb-shell {
++  transform-box: view-box;
++  transform-origin: 230px 230px;
++  transition: transform 0.35s ease;
++  filter: drop-shadow(0 0 19px var(--b));
++}
++.avion-voice[data-voice-state="listening"] .orb-shell {
++  transform: scale(1.12);
++}
++.avion-voice[data-voice-state="thinking"] .orbit {
++  animation-duration: 5s;
++}
++.avion-voice[data-voice-state="speaking"] .orb-shell {
++  animation: avion-pulse 0.95s ease-in-out infinite;
++}
++.avion-voice .head {
++  transform-box: view-box;
++  transform-origin: 230px 300px;
++  transition: transform 0.35s;
++}
++.avion-voice .mouth-active,
++.avion-voice .talk-bars {
++  opacity: 0;
++}
++.avion-voice[data-voice-state="listening"] .head {
++  transform: rotate(-3deg);
++}
++.avion-voice[data-voice-state="thinking"] .head {
++  transform: rotate(4deg) translateY(3px);
++}
++.avion-voice[data-voice-state="speaking"] .mouth-rest {
++  opacity: 0;
++}
++.avion-voice[data-voice-state="speaking"] .mouth-active {
++  opacity: 1;
++  transform-box: fill-box;
++  transform-origin: center;
++  animation: avion-talk 0.39s ease-in-out infinite alternate;
++}
++.avion-voice[data-voice-state="speaking"] .talk-bars {
++  opacity: 1;
++}
++.avion-voice .iris {
++  fill: var(--a);
++}
++.avion-voice .hair {
++  fill: var(--hair);
++  stroke: var(--hair2);
++  stroke-width: 1.5;
++}
++.avion-voice .coat {
++  fill: var(--coat);
++  stroke: var(--hair2);
++  stroke-width: 1.5;
++}
++.avion-voice[data-voice-state="listening"] .iris {
++  filter: drop-shadow(0 0 5px var(--a));
++}
++@keyframes avion-rotate {
++  to {
++    transform: rotate(360deg);
++  }
++}
++@keyframes avion-pulse {
++  50% {
++    transform: scale(1.07);
++  }
++}
++@keyframes avion-talk {
++  from {
++    transform: scaleY(0.42);
++  }
++}
++@media (prefers-reduced-motion: reduce) {
++  .avion-voice svg * {
++    animation: none !important;
++    transition: none !important;
++  }
++}
+--- a/apps/desktop/src/app/chat/composer/index.tsx
++++ b/apps/desktop/src/app/chat/composer/index.tsx
+@@ -58,6 +58,7 @@
+ } from './composer-utils'
+ import { ContextMenu } from './context-menu'
+ import { COMPOSER_AREAS } from './contrib'
++import { AvionTranscriptReview } from './avion-transcript-review'
+ import { ComposerControls } from './controls'
+ import { ComposerDirectiveActions } from './directive-actions'
+ import { COMPOSER_DROP_ACTIVE_CLASS, COMPOSER_DROP_FADE_CLASS } from './drop-affordance'
+@@ -1112,10 +1113,17 @@
+   useComposerEscCancel({ awaitingInput, busy, onCancel: haltRun, target: scope.target })
+ 
+   const {
++    avionForm,
++    setAvionForm,
++    voiceReview,
++    resolveVoiceReview,
++    reviewBeforeSending,
++    setReviewBeforeSending,
+     conversation,
+     dictate,
+     endConversation,
+     handleToggleAutoSpeak,
++    interruptConversationReply,
+     startConversation,
+     voiceActivityState,
+     voiceConversationActive,
+@@ -1161,12 +1169,17 @@
+       cardWaiting={cardWaiting}
+       compactModelPill={poppedOut || compactPill}
+       conversation={{
++        avionForm,
++        onAvionForm: setAvionForm,
++        reviewBeforeSending,
++        onToggleReview: () => setReviewBeforeSending(value => !value),
+         active: voiceConversationActive,
+         levelStore: conversation.levelStore,
+         muted: conversation.muted,
+         onEnd: endConversation,
+         onStart: startConversation,
+         onStopTurn: conversation.stopTurn,
++        onInterruptReply: interruptConversationReply,
+         onToggleMute: conversation.toggleMute,
+         status: conversation.status
+       }}
+@@ -1527,6 +1540,9 @@
+               </div>
+             </div>
+           </ComposerPrimitive.Root>
++          {voiceReview !== null && (
++            <AvionTranscriptReview transcript={voiceReview} onSend={resolveVoiceReview} onCancel={() => resolveVoiceReview(null)} />
++          )}
+           {/* Underside: chrome-free strip BELOW the composer. Outside the root
+               for the same reason as the micro actions — it must not fall inside
+               the pop-out drag region. Same px as the strip above, so the two
+--- a/apps/desktop/src/app/chat/composer/hooks/use-composer-voice.ts
++++ b/apps/desktop/src/app/chat/composer/hooks/use-composer-voice.ts
+@@ -13,6 +13,7 @@
+ } from '@/lib/spoken-reply'
+ import { CONVERSATION_LEASE, READ_ALOUD_LEASE, syncTtsLease } from '@/lib/tts-lease'
+ import { toLiveHistory } from '@/lib/voice-live'
++import { stopVoicePlayback } from '@/lib/voice-playback'
+ import { clearWakeIndicator, syncWakeIndicatorWithVoice } from '@/lib/wake-indicator'
+ import { $voiceConversationStartRequest, takeVoiceConversationStart } from '@/store/composer'
+ import { resetBrowseState } from '@/store/composer-input-history'
+@@ -24,6 +25,7 @@
+ import { retainVoiceStreamPaint } from '@/store/voice-stream-paint'
+ import { resumeWakeAfterVoice } from '@/store/wake-word'
+ 
++import { avionDisplayCommand, type AvionForm } from '../avion-display-command'
+ import { pinFloatingComposerCapture } from '../floating-target'
+ import type { ComposerTarget } from '../focus'
+ import { onComposerDictationRequest, onComposerVoiceToggleRequest } from '../focus'
+@@ -173,9 +175,43 @@
+     }
+   }
+ 
++  const [avionForm, setAvionForm] = useState<AvionForm>('orb')
++  const [reviewBeforeSending, setReviewBeforeSending] = useState(false)
++  const [voiceReview, setVoiceReview] = useState<string | null>(null)
++  const reviewResolver = useRef<((text: string | null) => void) | null>(null)
++  const resolveVoiceReview = useCallback((text: string | null) => {
++    const resolve = reviewResolver.current
++    reviewResolver.current = null
++    setVoiceReview(null)
++    resolve?.(text)
++  }, [])
++  useEffect(() => {
++    resolveVoiceReview(null)
++    return () => {
++      const resolve = reviewResolver.current
++      reviewResolver.current = null
++      resolve?.(null)
++    }
++  }, [sessionId, resolveVoiceReview])
++  useEffect(() => {
++    if (!voiceConversationActive || disabled) resolveVoiceReview(null)
++  }, [voiceConversationActive, disabled, resolveVoiceReview])
+   const submitVoiceTurn = async (text: string) => {
+-    if (busyRef.current) {
+-      return
++    const form = avionDisplayCommand(text)
++    if (form) {
++      setAvionForm(form)
++      return false // handled locally; re-arm without awaiting an assistant reply
++    }
++
++    if (busyRef.current) return false
++    if (reviewBeforeSending) {
++      const approved = await new Promise<string | null>(resolve => {
++        if (reviewResolver.current) return resolve(null)
++        reviewResolver.current = resolve
++        setVoiceReview(text)
++      })
++      if (!approved || busyRef.current) return false
++      text = approved
+     }
+ 
+     triggerHaptic('submit')
+@@ -429,9 +465,10 @@
+   const startConversation = activateConversation
+ 
+   const endConversation = useCallback(() => {
++    resolveVoiceReview(null)
+     setVoiceConversationActive(false)
+     void conversation.end()
+-  }, [conversation])
++  }, [conversation, resolveVoiceReview])
+ 
+   const handleToggleAutoSpeak = useCallback(() => {
+     void setAutoSpeakReplies(!$autoSpeakReplies.get()).catch(error =>
+@@ -448,10 +485,19 @@
+   })
+ 
+   return {
++    avionForm,
++    setAvionForm,
++    voiceReview,
++    resolveVoiceReview,
++    reviewBeforeSending: liveEngineActive ? undefined : reviewBeforeSending,
++    setReviewBeforeSending,
+     conversation,
+     dictate,
+     endConversation,
+     handleToggleAutoSpeak,
++    // The chained owner observes the stop sequence and re-arms listening.
++    // Live voice uses a separate audio owner; do not offer this action there.
++    interruptConversationReply: liveEngineActive ? undefined : stopVoicePlayback,
+     startConversation,
+     voiceActivityState,
+     voiceConversationActive,
+--- a/apps/desktop/src/app/chat/composer/hooks/use-voice-conversation.ts
++++ b/apps/desktop/src/app/chat/composer/hooks/use-voice-conversation.ts
+@@ -35,7 +35,7 @@
+    *  Fired when the user speaks while the model is still generating. */
+   onInterrupt?: () => Promise<void> | void
+   onStopWord?: () => void
+-  onSubmit: (text: string) => Promise<void> | void
++  onSubmit: (text: string) => Promise<void | boolean> | void | boolean
+   onTranscribeAudio?: (audio: Blob, owner?: ResolvedOwner) => Promise<string>
+   pendingResponse: () => PendingVoiceResponse | null
+   consumePendingResponse: () => void
+@@ -311,10 +311,16 @@
+           // the model is still thinking — the old answer plays until the new
+           // one arrives and barges in.
+           consumePendingResponse()
+-          await onSubmit(transcript)
++          const submitted = await onSubmit(transcript)
+ 
+           if (live()) {
+-            setStatus('thinking')
++            if (submitted === false) {
++              awaitingSpokenResponseRef.current = false
++              pendingStartRef.current = true
++              setStatus('idle')
++            } else {
++              setStatus('thinking')
++            }
+           }
+         } catch (error) {
+           if (!live()) {
+@@ -580,10 +586,15 @@
+         awaitingSpokenResponseRef.current = true
+         dropSpeechSession()
+         consumePendingResponse()
+-        await onSubmitRef.current(transcript)
++        const submitted = await onSubmitRef.current(transcript)
+ 
+         if (live()) {
+-          setStatus('thinking')
++          if (submitted === false) {
++            awaitingSpokenResponseRef.current = false
++            resumeListening()
++          } else {
++            setStatus('thinking')
++          }
+         }
+       } catch (error) {
+         if (live()) {
+--- /dev/null
++++ b/apps/desktop/src/app/chat/composer/avion-display-command.ts
+@@ -0,0 +1,8 @@
++export type AvionForm = 'orb' | 'avatar'
++
++export function avionDisplayCommand(text: string): AvionForm | null {
++  const phrase = text.trim().toLowerCase().replace(/^(?:avion|avian)(?:[,!]\s*|\s+)/, '').replace(/[.!?]$/, '').trim()
++  if (/^(?:show me|show|switch to|open) the (?:orb|orbital display)$/.test(phrase)) return 'orb'
++  if (/^(?:show me|show|switch to|open) the (?:avatar|anime avatar)$/.test(phrase)) return 'avatar'
++  return null
++}
+--- /dev/null
++++ b/apps/desktop/src/app/chat/composer/avion-display-command.test.ts
+@@ -0,0 +1,10 @@
++import { expect, it } from 'vitest'
++import { avionDisplayCommand } from './avion-display-command'
++it('matches exact local display requests, not questions or embedded instructions', () => {
++  expect(avionDisplayCommand('Avion, show me the orbital display.')).toBe('orb')
++  expect(avionDisplayCommand('Avian, show me the orbital display.')).toBe('orb')
++  expect(avionDisplayCommand('Switch to the anime avatar.')).toBe('avatar')
++  expect(avionDisplayCommand('Can you show me the orbital display?')).toBeNull()
++  expect(avionDisplayCommand('Show me the orbital display and send an email.')).toBeNull()
++  expect(avionDisplayCommand('What does “show me the orbital display” mean?')).toBeNull()
++})
+--- a/apps/desktop/src/lib/chat-messages/parts.ts
++++ b/apps/desktop/src/lib/chat-messages/parts.ts
+@@ -355,10 +355,9 @@
+  * join is a sentence boundary for the server's cutter, so a sealed bubble's
+  * tail is flushed as soon as the next bubble starts.
+  *
+- * If `lastSpokenId` is missing or stale (session id assigned mid-turn,
+- * live-tail rewrite missed), do **not** fall back to index -1 — that replays
+- * every earlier assistant turn as one speech string. Bound to the current
+- * turn (assistant bubbles after the last user message) instead. Hidden user
++ * Always bound speech to the current turn, even if a spoken anchor names
++ * an earlier turn. Use the user-turn ordinal because both user and assistant
++ * row IDs may be replaced on hydration. Hidden user
+  * rows count: a widget intent (`display_kind: hidden`) is a real turn for the
+  * agent even though no bubble renders. A slice with no user row (mid-turn
+  * interims only) still collects those assistants.
+@@ -369,13 +368,11 @@
+ ): UnspokenTurnSpeech | null {
+   let spokenIndex = lastSpokenId ? messages.findLastIndex(m => m.id === lastSpokenId) : -1
+ 
+-  if (spokenIndex < 0) {
+-    const lastUser = messages.findLastIndex(m => m.role === 'user')
+-
+-    if (lastUser >= 0) {
+-      spokenIndex = lastUser
+-    }
+-  }
++  const lastUser = messages.findLastIndex(m => m.role === 'user')
++  spokenIndex = Math.max(spokenIndex, lastUser)
++  // A streamed assistant row is replaced on hydrate. Keep ownership on
++  // the prompt rather than dropping the active speech (or starting it twice).
++  const turnId = lastUser >= 0 ? `voice-turn:${messages.slice(0, lastUser + 1).filter(message => message.role === 'user').length}` : null
+ 
+   let id: string | null = null
+   let pending = false
+@@ -401,7 +398,7 @@
+     return null
+   }
+ 
+-  return { id, pending, text: parts.join('\n\n') }
++  return { id: turnId ?? id, pending, text: parts.join('\n\n') }
+ }
+ 
+ export const normalizeWs = (value: string) => value.replace(/\s+/g, ' ').trim()
+--- a/apps/desktop/src/lib/chat-messages.test.ts
++++ b/apps/desktop/src/lib/chat-messages.test.ts
+@@ -1460,9 +1460,18 @@
+     const speech = collectUnspokenTurnSpeech(messages, null)
+ 
+     expect(speech).not.toBeNull()
+-    expect(speech?.id).toBe('a1')
++    expect(speech?.id).toBe('voice-turn:1')
+     expect(speech?.text).toBe('Let me check the clock.\n\nIt is 9 PM.')
+     expect(speech?.pending).toBe(false)
++  })
++
++  it('keeps one speech owner when the live reply is replaced by its persisted row', () => {
++    const prompt = user('u1', 'go')
++    const live = collectUnspokenTurnSpeech([prompt, assistant('assistant-stream-1', 'Done.', { pending: true })], null)
++    const saved = collectUnspokenTurnSpeech([user('canonical-u1', 'go'), assistant('persisted-1', 'Done.')], null)
++    const next = collectUnspokenTurnSpeech([prompt, user('u2', 'again'), assistant('persisted-2', 'Done.')], null)
++    expect(saved?.id).toBe(live?.id)
++    expect(next?.id).not.toBe(saved?.id)
+   })
+ 
+   it('keeps the binding id stable while later bubbles stream in', () => {
+@@ -1472,8 +1481,8 @@
+     const turnLater = [...turnStart, assistant('a2', 'Still work', { pending: true })]
+     const later = collectUnspokenTurnSpeech(turnLater, null)
+ 
+-    expect(first?.id).toBe('a1')
+-    expect(later?.id).toBe('a1')
++    expect(first?.id).toBe('voice-turn:1')
++    expect(later?.id).toBe('voice-turn:1')
+     // The earlier snapshot's text is a prefix of the later one — the live
+     // session appends by length, so aggregation must be append-only.
+     expect(later?.text.startsWith(first?.text ?? '')).toBe(true)
+@@ -1491,7 +1500,7 @@
+ 
+     const speech = collectUnspokenTurnSpeech(messages, 'a0')
+ 
+-    expect(speech?.id).toBe('a3')
++    expect(speech?.id).toBe('voice-turn:1')
+     expect(speech?.text).toBe('The real reply.')
+   })
+ 
+--- /dev/null
++++ b/apps/desktop/src/app/chat/composer/avion-transcript-review.tsx
+@@ -0,0 +1,22 @@
++import { useState } from 'react'
++
++export function AvionTranscriptReview({ transcript, onSend, onCancel }: {
++  transcript: string
++  onSend: (text: string) => void
++  onCancel: () => void
++}) {
++  const [draft, setDraft] = useState(transcript)
++  return (
++    <section aria-label="Review voice transcript" className="grid gap-2 rounded-lg border p-3">
++      <label className="grid gap-1 text-sm">
++        Voice transcript
++        <textarea rows={2} value={draft} onChange={event => setDraft(event.target.value)} className="w-full rounded border bg-background p-2" />
++      </label>
++      <p className="text-xs text-muted-foreground">Not sent. Check or edit what Avion heard.</p>
++      <div className="flex flex-wrap gap-3 text-sm">
++        <button type="button" disabled={!draft.trim()} onClick={() => onSend(draft.trim())}>Send reviewed transcript</button>
++        <button type="button" onClick={onCancel}>Discard transcript</button>
++      </div>
++    </section>
++  )
++}
+--- /dev/null
++++ b/apps/desktop/src/app/chat/composer/avion-transcript-review.test.tsx
+@@ -0,0 +1,13 @@
++import { fireEvent, render, screen } from '@testing-library/react'
++import { expect, it, vi } from 'vitest'
++import { AvionTranscriptReview } from './avion-transcript-review'
++it('sends an edited voice transcript only on explicit confirmation', () => {
++  const send=vi.fn(), cancel=vi.fn()
++  render(<AvionTranscriptReview transcript="What color is this guy?" onSend={send} onCancel={cancel} />)
++  const box=screen.getByRole('textbox',{name:'Voice transcript'})
++  fireEvent.change(box,{target:{value:'What color is the sky?'}})
++  fireEvent.keyDown(box,{key:'Enter'})
++  expect(send).not.toHaveBeenCalled()
++  fireEvent.click(screen.getByRole('button',{name:'Send reviewed transcript'}))
++  expect(send).toHaveBeenCalledExactlyOnceWith('What color is the sky?')
++})
